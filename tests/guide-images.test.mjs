@@ -22,7 +22,7 @@ function harness({ failAt } = {}) {
   let container
   const exports = {}
   const jsx = (type, props) => ({ type, props })
-  const code = ts.transpileModule(readFileSync('src/presentation/pages/admin/GuideImagesEditor.tsx', 'utf8'), {
+  const code = ts.transpileModule(readFileSync('src/presentation/pages/admin/EmailImagesEditor.tsx', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
   }).outputText
   vm.runInNewContext(code, { exports, Error, crypto: { randomUUID: () => `image-${uploads.length}` }, require(id) {
@@ -54,7 +54,7 @@ function harness({ failAt } = {}) {
     get value() { return value },
     render() {
       cursor = 0
-      return exports.GuideImagesEditor({ wallId: 'wall', value, onChange: next => { value = next }, onBusy: busy => { pending = busy } })
+      return exports.EmailImagesEditor({ wallId: 'wall', label: 'Images at the bottom of the guide', help: 'Add up to 10 images.', altPrefix: 'Prayer guide image', value, onChange: next => { value = next }, onBusy: busy => { pending = busy } })
     },
     async upload(files) {
       nodes(this.render()).find(n => n.type === 'input').props.onChange({ target: { files, value: '' } })

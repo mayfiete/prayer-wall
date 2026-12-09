@@ -1,21 +1,12 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import {
-  closing,
-  commitmentList,
-  emailShell,
   fromHeader,
-  greeting,
-  guideImagesBlock,
-  introParagraphs,
-  leadLine,
   mergeEmailCopy,
-  praisesBlock,
-  prayerRequestsBlock,
-  renderParagraphs,
   replyToAddress,
 } from "../_shared/email-layout.ts";
-import type { EmailCopy, EmailCopyRow } from "../_shared/email-copy.ts";
+import { buildConfirmationHtml, buildGuideHtml } from "../_shared/email-templates.ts";
+import type { EmailCopyRow } from "../_shared/email-copy.ts";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -49,64 +40,6 @@ interface MeditationRow {
   category_id: string;
   body: string;
   display_order: number;
-}
-
-// ─── Email HTML builders ──────────────────────────────────────────────────────
-
-function buildConfirmationHtml(
-  copy: EmailCopy,
-  commitment: Commitment,
-): string {
-  const bodyHtml = `
-    ${leadLine(copy)}
-    ${greeting(copy, commitment.name)}
-    ${introParagraphs(copy)}
-    ${renderParagraphs(copy.confirmation_body)}
-    ${closing(copy)}
-  `;
-
-  return emailShell({
-    copy,
-    title: copy.confirmation_title,
-    bodyHtml,
-  });
-}
-
-function buildSummaryHtml(
-  copy: EmailCopy,
-  commitment: Commitment,
-  categories: Category[],
-  meditationMap: Map<string, string[]>,
-): string {
-  const filledCategories = categories.filter(
-    (c) => (meditationMap.get(c.id) ?? []).length > 0,
-  );
-
-  const requestGroups = filledCategories.map((c) => ({
-    categoryName: c.name,
-    requests: meditationMap.get(c.id) ?? [],
-  }));
-
-  const requestsHtml = commitmentList(copy, categories.map((c) => c.name)) +
-    (requestGroups.length > 0
-      ? prayerRequestsBlock(copy, requestGroups)
-      : renderParagraphs(copy.guide_empty_body));
-
-  const bodyHtml = `
-    ${leadLine(copy)}
-    ${greeting(copy, commitment.name)}
-    ${introParagraphs(copy)}
-    ${requestsHtml}
-    ${praisesBlock(copy)}
-    ${closing(copy)}
-    ${guideImagesBlock(copy, Deno.env.get("SUPABASE_URL") ?? "")}
-  `;
-
-  return emailShell({
-    copy,
-    title: copy.guide_title,
-    bodyHtml,
-  });
 }
 
 // ─── Send one email via Resend ─────────────────────────────────────────────────
@@ -313,11 +246,12 @@ Deno.serve(async (req: Request) => {
   }
 
   // ── 7. Send Email #2 — Prayer & Meditation Summary ────────────────────────
-  const summaryHtml = buildSummaryHtml(
+  const summaryHtml = buildGuideHtml(
     copy,
     commitment as Commitment,
     categories,
     meditationMap,
+    Deno.env.get("SUPABASE_URL") ?? "",
   );
   const summaryResult = await sendEmail(
     resendApiKey,

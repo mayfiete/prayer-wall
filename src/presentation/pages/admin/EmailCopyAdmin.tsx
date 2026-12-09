@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { CheckCircle, Loader2, RefreshCw, Save } from 'lucide-react'
+import { CheckCircle, Eye, Loader2, RefreshCw, Save } from 'lucide-react'
 import type { Database } from '../../../infrastructure/supabase/types'
 import {
   EMAIL_COPY_DEFAULTS,
@@ -8,7 +8,10 @@ import {
   emailCopyFieldsForScope,
 } from '../../../infrastructure/email/emailCopy'
 import type { EmailCopyField, EmailCopyGroup } from '../../../infrastructure/email/emailCopy'
-import { GuideImagesEditor } from './GuideImagesEditor'
+import { EmailImagesEditor } from './EmailImagesEditor'
+import { EmailPreviewModal } from './EmailPreviewModal'
+import { PREVIEWABLE_EMAILS } from '../../../infrastructure/email/emailTemplates'
+import type { EmailPreviewKind } from '../../../infrastructure/email/emailTemplates'
 
 interface EmailCopyAdminProps {
   supabase: SupabaseClient<Database>
@@ -19,6 +22,19 @@ interface EmailCopyAdminProps {
 }
 
 type Draft = Record<string, string>
+
+// Copy keys that hold newline-separated image URLs, edited with the image
+// uploader instead of a text box.
+const IMAGE_FIELDS: Readonly<Record<string, { help: string; altPrefix: string }>> = {
+  guide_images: {
+    help: 'Add up to 10 images. They appear below the closing text, above the email footer, in this order. Save your changes to include them in future guides. Images are publicly accessible.',
+    altPrefix: 'Prayer guide image',
+  },
+  reminder_images: {
+    help: 'Add up to 10 images. They appear below the closing text of the prayer reminder, in this order. Replace them each month; save to include them in the next reminder. Images are publicly accessible.',
+    altPrefix: 'Reminder image',
+  },
+}
 
 const GROUP_ORDER: EmailCopyGroup[] = [
   'brand',
@@ -37,10 +53,14 @@ export function EmailCopyAdmin({ supabase, wallId, scope, onDone }: EmailCopyAdm
   )
 
   const [draft, setDraft] = useState<Draft>(defaults)
+  const [previewGroup, setPreviewGroup] = useState<EmailCopyGroup | null>(null)
   const [savedDraft, setSavedDraft] = useState<Draft>(defaults)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [uploadingImages, setUploadingImages] = useState(false)
+  // Image fields with an upload in progress. Tracked per field so one editor
+  // finishing cannot re-enable Save/Reset while another is still uploading.
+  const [uploadingFields, setUploadingFields] = useState<ReadonlySet<string>>(new Set())
+  const uploadingImages = uploadingFields.size > 0
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
 
@@ -112,6 +132,8 @@ export function EmailCopyAdmin({ supabase, wallId, scope, onDone }: EmailCopyAdm
     onDone?.()
   }
 
+  const closePreview = useCallback(() => setPreviewGroup(null), [])
+
   function handleReset() {
     setDraft(defaults)
     setSaved(false)
@@ -125,6 +147,14 @@ export function EmailCopyAdmin({ supabase, wallId, scope, onDone }: EmailCopyAdm
 
   return (
     <>
+      {previewGroup && PREVIEWABLE_EMAILS[previewGroup] && (
+        <EmailPreviewModal
+          kind={PREVIEWABLE_EMAILS[previewGroup] as EmailPreviewKind}
+          title={EMAIL_COPY_GROUP_LABELS[previewGroup]}
+          draft={draft}
+          onClose={closePreview}
+        />
+      )}
       {saving && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-white/70 backdrop-blur-sm">
           <Loader2 className="animate-spin text-[var(--color-primary)]" size={48} />
@@ -134,7 +164,7 @@ export function EmailCopyAdmin({ supabase, wallId, scope, onDone }: EmailCopyAdm
         <div>
           <h2 className="text-lg font-semibold text-[var(--color-heading)]">Emails</h2>
           <p className="text-xs text-stone-400 mt-0.5">
-            Edit the wording and Prayer Guide images. Formatting and colours come from
+            Edit the wording and images. Formatting and colours come from
             the shared email design. Saved changes apply to the next email sent.
           </p>
         </div>
@@ -143,16 +173,36 @@ export function EmailCopyAdmin({ supabase, wallId, scope, onDone }: EmailCopyAdm
 
         {groups.map(({ group, groupFields }) => (
           <section key={group} className="bg-white border border-stone-200 rounded-lg px-5 py-5 space-y-4">
-            <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wide">
-              {EMAIL_COPY_GROUP_LABELS[group]}
-            </h3>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-xs font-semibold text-stone-500 uppercase tracking-wide">
+                {EMAIL_COPY_GROUP_LABELS[group]}
+              </h3>
+              {PREVIEWABLE_EMAILS[group] && (
+                <button
+                  type="button"
+                  onClick={() => setPreviewGroup(group)}
+                  className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-primary)] hover:opacity-80"
+                >
+                  <Eye size={13} />
+                  Preview
+                </button>
+              )}
+            </div>
             {groupFields.map(field => (
-              field.key === 'guide_images' ? <GuideImagesEditor
+              IMAGE_FIELDS[field.key] ? <EmailImagesEditor
                 key={field.key}
                 wallId={wallId}
+                label={field.label}
+                help={IMAGE_FIELDS[field.key].help}
+                altPrefix={IMAGE_FIELDS[field.key].altPrefix}
                 value={draft[field.key] ?? ''}
                 onChange={value => update(field.key, value)}
-                onBusy={setUploadingImages}
+                onBusy={busy => setUploadingFields(prev => {
+                  const next = new Set(prev)
+                  if (busy) next.add(field.key)
+                  else next.delete(field.key)
+                  return next
+                })}
               /> :
               <CopyRow
                 key={field.key}

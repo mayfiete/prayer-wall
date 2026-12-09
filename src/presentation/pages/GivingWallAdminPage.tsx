@@ -62,7 +62,7 @@ export function GivingWallAdminPage() {
         </nav>
 
         <main className="px-8 py-8">
-          {tab === 'rhythms'     && <RhythmsAdmin supabase={supabase} wallId={GIVING_WALL_ID} orgId={GIVING_ORG_ID} onDone={() => setTab('bricklayers')} />}
+          {tab === 'rhythms'     && <RhythmsAdmin supabase={supabase} wallId={GIVING_WALL_ID} orgId={GIVING_ORG_ID} linksToCategories={false} onDone={() => setTab('bricklayers')} />}
           {tab === 'assets'      && <AssetAdmin supabase={supabase} wallSlug="giving" onDone={() => setTab('theme')} />}
           {tab === 'theme'       && <ThemeAdmin supabase={supabase} wallId={GIVING_WALL_ID} onDone={() => setTab('bricklayers')} />}
           {tab === 'emails'      && <EmailCopyAdmin supabase={supabase} wallId={GIVING_WALL_ID} scope="giving" />}
