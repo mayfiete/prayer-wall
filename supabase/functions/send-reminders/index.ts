@@ -5,21 +5,9 @@ import { YouVersionProvider } from "../_shared/youversion-provider.ts";
 import { ApiBibleProvider } from "../_shared/apibible-provider.ts";
 import { resolveBibleId } from "../_shared/bible-types.ts";
 import type { BibleTranslation } from "../_shared/bible-types.ts";
-import {
-  closing,
-  commitmentList,
-  emailShell,
-  fromHeader,
-  greeting,
-  introParagraphs,
-  leadLine,
-  mergeEmailCopy,
-  passageBlock,
-  personalRequestBlock,
-  praisesBlock,
-  prayerRequestsBlock,
-  replyToAddress,
-} from "../_shared/email-layout.ts";
+import { fromHeader, mergeEmailCopy, replyToAddress } from "../_shared/email-layout.ts";
+import { buildReminderHtml } from "../_shared/email-templates.ts";
+import type { CategoryMeditation, PassageResult, PrayerPoint } from "../_shared/email-templates.ts";
 import type { EmailCopy, EmailCopyRow } from "../_shared/email-copy.ts";
 
 const CORS_HEADERS = {
@@ -48,16 +36,6 @@ interface Commitment {
   name: string;
   email: string;
   prayer_request: string;
-}
-
-interface PrayerPoint {
-  body: string;
-  is_answered: boolean;
-}
-
-interface CategoryMeditation {
-  categoryName: string;
-  bodies: string[];
 }
 
 // ─── Is a rhythm due right now? ───────────────────────────────────────────────
@@ -95,50 +73,59 @@ function isDue(rhythm: Rhythm, now: Date): boolean {
   return false;
 }
 
-// ─── Email HTML builder ───────────────────────────────────────────────────────
+// ─── Resend rate limiting ─────────────────────────────────────────────────────
+// Resend allows 10 API requests per second per team, shared with the
+// confirmation and donation thank-you emails. Firing every reminder at once got
+// exactly half of a 20-person send rejected with 429 on 2026-12-03, so sends
+// are paced in batches, and any 429 that still slips through is retried.
 
-type PassageResult = { reference: string; translation: string; text: string; copyright: string | null };
+const RESEND_BATCH_SIZE = 5;          // sends started per batch
+const RESEND_BATCH_INTERVAL_MS = 1000; // minimum gap between batch starts
+const RESEND_MAX_ATTEMPTS = 3;         // first try + two retries on 429
 
-function buildEmailHtml(
-  copy: EmailCopy,
-  warrior: Commitment,
-  points: PrayerPoint[],
-  categoryMeditations: CategoryMeditation[],
-  passage: PassageResult | null,
-): string {
-  const openPoints = points.filter((p) => !p.is_answered);
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-  const categoryNames = categoryMeditations.map((m) => m.categoryName);
-  const requestGroups = categoryMeditations.map((m) => ({
-    categoryName: m.categoryName,
-    requests: m.bodies,
-  }));
+interface BatchOptions {
+  batchSize?: number;
+  intervalMs?: number;
+  wait?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
 
-  const bodyHtml = `
-    ${leadLine(copy)}
-    ${greeting(copy, warrior.name)}
-    ${introParagraphs(copy)}
-    ${commitmentList(copy, categoryNames)}
-    ${prayerRequestsBlock(copy, requestGroups)}
-    ${personalRequestBlock(copy, openPoints.length === 0 ? warrior.prayer_request : "")}
-    ${
-    openPoints.length > 0
-      ? prayerRequestsBlock(
-        copy,
-        [{ categoryName: copy.personal_requests_label, requests: openPoints.map((p) => p.body) }],
-      )
-      : ""
+// Runs task over items in batches, starting each batch at least intervalMs after
+// the previous one. Results keep item order; one rejection never stops the rest.
+async function runInBatches<T, R>(
+  items: T[],
+  task: (item: T) => Promise<R>,
+  {
+    batchSize = RESEND_BATCH_SIZE,
+    intervalMs = RESEND_BATCH_INTERVAL_MS,
+    wait = sleep,
+    now = () => Date.now(),
+  }: BatchOptions = {},
+): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = [];
+  for (let i = 0; i < items.length; i += batchSize) {
+    const startedAt = now();
+    results.push(...await Promise.allSettled(items.slice(i, i + batchSize).map(task)));
+    const remaining = intervalMs - (now() - startedAt);
+    if (i + batchSize < items.length && remaining > 0) await wait(remaining);
   }
-    ${passageBlock(copy, passage)}
-    ${praisesBlock(copy)}
-    ${closing(copy)}
-  `;
+  return results;
+}
 
-  return emailShell({
-    copy,
-    title: copy.reminder_title,
-    bodyHtml,
-  });
+// Calls send() and retries while Resend answers 429, honouring retry-after.
+async function sendWithRateLimitRetry(
+  send: () => Promise<Response>,
+  { maxAttempts = RESEND_MAX_ATTEMPTS, wait = sleep }: { maxAttempts?: number; wait?: (ms: number) => Promise<void> } = {},
+): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    const res = await send();
+    if (res.status !== 429 || attempt >= maxAttempts) return res;
+    await res.body?.cancel();
+    const retryAfterSec = Number(res.headers.get("retry-after"));
+    await wait(Number.isFinite(retryAfterSec) && retryAfterSec > 0 ? retryAfterSec * 1000 : 1000);
+  }
 }
 
 // ─── Handler ──────────────────────────────────────────────────────────────────
@@ -320,9 +307,10 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  // 5. Send emails
-  const results = await Promise.allSettled(
-    (warriors ?? []).map(async (warrior) => {
+  // 5. Send emails, paced to stay under Resend's rate limit
+  const results = await runInBatches(
+    warriors ?? [],
+    async (warrior) => {
       // Load their open prayer points
       const { data: points } = await supabase
         .from("prayer_points")
@@ -366,28 +354,31 @@ Deno.serve(async (req: Request) => {
 
       const copy = copyByWall.get(warrior.wall_id as string) ?? mergeEmailCopy(null);
 
-      const html = buildEmailHtml(
+      const html = buildReminderHtml(
         copy,
         warrior as Commitment,
         (points ?? []) as PrayerPoint[],
         categoryMeditations,
         passage,
+        supabaseUrl,
       );
 
-      const res = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${resendApiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from: fromHeader(copy, fromEmail),
-          reply_to: replyToAddress(copy),
-          to: warrior.email,
-          subject: copy.reminder_subject,
-          html,
-        }),
-      });
+      const res = await sendWithRateLimitRetry(() =>
+        fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${resendApiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            from: fromHeader(copy, fromEmail),
+            reply_to: replyToAddress(copy),
+            to: warrior.email,
+            subject: copy.reminder_subject,
+            html,
+          }),
+        })
+      );
 
       const resendData = await res.json() as { id?: string; message?: string };
       const status = res.ok ? "sent" : "failed";
@@ -405,7 +396,7 @@ Deno.serve(async (req: Request) => {
       }
 
       return warrior.id;
-    }),
+    },
   );
 
   // 6. Update last_reminded_at for successful sends

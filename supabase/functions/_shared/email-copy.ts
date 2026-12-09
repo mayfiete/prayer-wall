@@ -280,6 +280,14 @@ const FIELDS = [
     scope: "prayer",
     defaultValue: "A Prayer Reminder",
   },
+  {
+    key: "reminder_images",
+    label: "Images at the bottom of the reminder",
+    group: "reminder",
+    scope: "prayer",
+    defaultValue: "",
+    allowBlank: true,
+  },
 
   // ── Donation thank-you email (giving wall) ─────────────────────────────────
   {

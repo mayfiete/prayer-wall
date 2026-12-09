@@ -119,17 +119,26 @@ export function commitmentList(copy: EmailCopy, categoryNames: string[]): string
     </ul>`;
 }
 
-// Only public images belonging to this project's Storage may be embedded.
 export function guideImagesBlock(copy: EmailCopy, storageUrl: string): string {
+  return imagesBlock(copy.guide_images, storageUrl, "Prayer guide image");
+}
+
+export function reminderImagesBlock(copy: EmailCopy, storageUrl: string): string {
+  return imagesBlock(copy.reminder_images, storageUrl, "Reminder image");
+}
+
+// Renders newline-separated image URLs. Only public images belonging to this
+// project's Storage (wall-assets bucket) may be embedded; anything else is dropped.
+export function imagesBlock(urls: string, storageUrl: string, altPrefix: string): string {
   let storageOrigin: string;
   try { storageOrigin = new URL(storageUrl).origin; } catch { return ""; }
-  return copyLines(copy.guide_images).filter((value) => {
+  return copyLines(urls).filter((value) => {
     try {
       const url = new URL(value);
       return url.protocol === "https:" && url.origin === storageOrigin && !url.username && !url.password &&
         url.pathname.startsWith("/storage/v1/object/public/wall-assets/");
     } catch { return false; }
-  }).map((url, index) => `<p style="margin: 24px 0 0;"><img src="${escapeHtml(url)}" alt="Prayer guide image ${index + 1}" width="612" style="display: block; width: 100%; max-width: 612px; height: auto; border: 0;"></p>`).join("");
+  }).map((url, index) => `<p style="margin: 24px 0 0;"><img src="${escapeHtml(url)}" alt="${escapeHtml(altPrefix)} ${index + 1}" width="612" style="display: block; width: 100%; max-width: 612px; height: auto; border: 0;"></p>`).join("");
 }
 
 // "Prayer Requests" — grouped by category, each request as a bullet.

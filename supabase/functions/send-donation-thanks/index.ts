@@ -7,15 +7,8 @@
 // (APP_URL is no longer used here — opt-out is by replying to the Reply-To address.)
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import {
-  closing,
-  emailShell,
-  fromHeader,
-  greeting,
-  mergeEmailCopy,
-  renderParagraphs,
-  replyToAddress,
-} from "../_shared/email-layout.ts";
+import { fromHeader, mergeEmailCopy, replyToAddress } from "../_shared/email-layout.ts";
+import { buildDonationHtml } from "../_shared/email-templates.ts";
 import type { EmailCopyRow } from "../_shared/email-copy.ts";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -87,19 +80,7 @@ Deno.serve(async (req: Request) => {
 
   const copy = mergeEmailCopy((copyRows ?? []) as EmailCopyRow[]);
 
-  const bodyHtml = `
-    ${greeting(copy, donation.name)}
-    ${renderParagraphs(copy.donation_body, { amount: amountFormatted })}
-    ${closing(copy)}
-  `;
-
-  const html = emailShell({
-    copy,
-    title: copy.donation_title,
-    bodyHtml,
-    eyebrow: copy.donation_eyebrow,
-    footerText: copy.donation_footer_text,
-  });
+  const html = buildDonationHtml(copy, donation, amountFormatted);
 
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",

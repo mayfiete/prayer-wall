@@ -60,6 +60,7 @@ When adding a new repository:
 - Edge functions run on Deno. Deno lint errors in VS Code are false positives — ignore them.
 - Every edge function creates its own Supabase client with `service_role` key and `db: { schema: 'prayer_wall' }`.
 - The `send-reminders` function is triggered hourly by pg_cron. It must be redeployed after any code changes.
+- `send-reminders` paces Resend calls (5 per second, retrying 429s) because Resend allows 10 requests/second per team; sending every reminder at once had half rejected. Tests: `node --test supabase/functions/send-reminders.test.mjs` (fake clock, no network). Migration `037` gives the cron call a 120 s timeout so a paced run isn't cut off.
 - The pg_cron job reads its URL and auth header from **Supabase Vault** (`project_url`, `cron_secret`), not from Postgres GUCs. Migration 012 used `current_setting('app.*')` and failed on every run; migration 028 replaced it. The Vault `cron_secret` and the `CRON_SECRET` edge secret must hold the same value.
 - Secrets (RESEND_API_KEY, FROM_EMAIL, CRON_SECRET, APP_URL, SUPABASE_WALL_ID) are set in Supabase Dashboard → Edge Functions → Secrets.
 - Bible verse lookup is **discontinued** (Sep 2026) — do not set `API_BIBLE_KEY` or `YOUVERSION_APP_KEY`. The `_shared/*bible*` and `prayer-search-*` code is dormant, not broken: `findPassageForText` catches all provider failures and returns `null`, so reminder emails simply send without a passage.
@@ -88,6 +89,9 @@ When adding a new repository:
 - A 403 from Resend means the sending domain is not verified or FROM_EMAIL doesn't match a verified domain.
 - All application emails use `supabase/functions/_shared/email-layout.ts` and the public `email-assets/hca-logo.png` Storage asset. After shared layout changes, redeploy `send-confirmation`, `send-reminders`, and `send-donation-thanks`.
 - Email design and content regression tests: `node --test supabase/functions/email-layout.test.mjs` (synthetic data, mocked email/database calls, no emails sent). Plain-text fields are escaped by shared helpers; `paragraph()` and `bodyHtml` accept trusted template HTML only.
+- Every email's full HTML is built in `supabase/functions/_shared/email-templates.ts` (`buildConfirmationHtml`, `buildGuideHtml`, `buildReminderHtml`, `buildDonationHtml`); edge functions only fetch data and send. Templates take `storageUrl` as a parameter and must never read `Deno.env`, because the admin preview runs them in the browser.
+- The admin Emails tab previews drafts via `_shared/email-preview.ts` (sample data only, admin-only, imported through `src/infrastructure/email/emailTemplates.ts`) rendered into a `sandbox=""` iframe. No edge function imports it.
+- Images: `guide_images` (Prayer Guide) and `reminder_images` (prayer reminder, replaced monthly) are newline-separated URLs in `email_copy`; only this project's public `wall-assets` Storage URLs render. After template changes redeploy `send-confirmation`, `send-reminders` (with `--no-verify-jwt`), and `send-donation-thanks`.
 
 ---
 

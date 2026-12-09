@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import type { FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '../../../infrastructure/supabase/types'
-import { Save, Clock, Mail, CheckCircle, Plus, Trash2, Pencil } from 'lucide-react'
+import { Save, Clock, Mail, CheckCircle, Plus, Trash2, Pencil, AlertTriangle } from 'lucide-react'
 
 type Cadence = 'daily' | 'weekly' | 'monthly'
 type RhythmRow = Database['prayer_wall']['Tables']['email_rhythms']['Row']
@@ -95,6 +95,9 @@ export function RhythmsAdmin({ supabase, onDone, wallId: wallIdProp, orgId: orgI
   const WALL_ID = wallIdProp ?? DEFAULT_WALL_ID
   const ORG_ID  = orgIdProp  ?? DEFAULT_ORG_ID
   const [rhythms, setRhythms] = useState<RhythmRow[]>([])
+  // rhythm id → names of the categories linked to it. send-reminders finds
+  // recipients only through these links, so a rhythm with none sends nothing.
+  const [linkedCategories, setLinkedCategories] = useState<Map<string, string[]>>(new Map())
   const [loading, setLoading] = useState(true)
   const [opError, setOpError] = useState('')
 
@@ -111,8 +114,37 @@ export function RhythmsAdmin({ supabase, onDone, wallId: wallIdProp, orgId: orgI
       .select('*')
       .eq('wall_id', WALL_ID)
       .order('created_at', { ascending: true })
-    if (error) setOpError(error.message)
-    else setRhythms((data ?? []) as RhythmRow[])
+    if (error) { setOpError(error.message); setLoading(false); return }
+    const rows = (data ?? []) as RhythmRow[]
+    setRhythms(rows)
+
+    const links = new Map<string, string[]>()
+    if (rows.length > 0) {
+      const { data: linkRows, error: linkErr } = await supabase
+        .from('category_rhythms')
+        .select('category_id, rhythm_id')
+        .in('rhythm_id', rows.map(r => r.id))
+      if (linkErr) { setOpError(linkErr.message); setLoading(false); return }
+
+      const categoryIds = [...new Set((linkRows ?? []).map(l => l.category_id))]
+      const names = new Map<string, string>()
+      if (categoryIds.length > 0) {
+        const { data: catRows, error: catErr } = await supabase
+          .from('message_categories')
+          .select('id, name')
+          .in('id', categoryIds)
+        if (catErr) { setOpError(catErr.message); setLoading(false); return }
+        for (const c of catRows ?? []) names.set(c.id, c.name)
+      }
+
+      for (const l of linkRows ?? []) {
+        const list = links.get(l.rhythm_id) ?? []
+        list.push(names.get(l.category_id) ?? 'Unnamed category')
+        links.set(l.rhythm_id, list)
+      }
+      for (const list of links.values()) list.sort((a, b) => a.localeCompare(b))
+    }
+    setLinkedCategories(links)
     setLoading(false)
   }, [supabase, WALL_ID])
 
@@ -183,7 +215,11 @@ export function RhythmsAdmin({ supabase, onDone, wallId: wallIdProp, orgId: orgI
   }
 
   async function handleDelete(id: string, name: string) {
-    if (!globalThis.confirm(`Delete rhythm "${name}"? Bricklayers assigned to this rhythm will lose it.`)) return
+    const cats = linkedCategories.get(id) ?? []
+    const impact = cats.length > 0
+      ? `\n\nThese categories will stop receiving emails on this schedule and must be re-linked to another rhythm:\n• ${cats.join('\n• ')}`
+      : ''
+    if (!globalThis.confirm(`Delete rhythm "${name}"?${impact}`)) return
     const { error } = await supabase.from('email_rhythms').delete().eq('id', id)
     if (error) setOpError(error.message)
     else await load()
@@ -206,7 +242,7 @@ export function RhythmsAdmin({ supabase, onDone, wallId: wallIdProp, orgId: orgI
         <div>
           <h2 className="text-lg font-semibold text-[var(--color-heading)]">Prayer Rhythms</h2>
           <p className="text-xs text-stone-400 mt-0.5">
-            Define reusable reminder schedules. Assign them to individual participants.
+            Define reusable reminder schedules, then link each one to categories on the Categories tab.
           </p>
         </div>
         {!showForm && (
@@ -370,6 +406,16 @@ export function RhythmsAdmin({ supabase, onDone, wallId: wallIdProp, orgId: orgI
                 {r.end_date && (
                   <p className="text-xs text-stone-400 mt-0.5">Ends {new Date(r.end_date + 'T00:00:00').toLocaleDateString()}</p>
                 )}
+                {(linkedCategories.get(r.id)?.length ?? 0) > 0 ? (
+                  <p className="text-xs text-stone-500 mt-1">
+                    Sends to: {linkedCategories.get(r.id)!.join(', ')}
+                  </p>
+                ) : (
+                  <p className="flex items-start gap-1 text-xs text-amber-700 mt-1">
+                    <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+                    Not linked to any category, so this rhythm sends no emails. Link it from the Categories tab.
+                  </p>
+                )}
               </div>
 
               {/* Edit */}
@@ -391,14 +437,15 @@ export function RhythmsAdmin({ supabase, onDone, wallId: wallIdProp, orgId: orgI
         <p className="font-semibold text-stone-600">How it works</p>
         <p>
           Each rhythm is a named schedule — like <em>"Weekly Sunday at 9 AM"</em> or <em>"Daily at 7 AM"</em>.
-          You create rhythms here, then assign one or more to each person from their entry in the admin list.
+          You create rhythms here, then link each rhythm to one or more categories on the Categories tab.
         </p>
         <p>
-          When a rhythm fires, the participant receives a personal email with their name, their prayer request,
-          and a prayer point to reflect on. Only active rhythms send emails.
+          When a rhythm fires, everyone who chose a linked category (and has reminders turned on) receives a personal
+          email with their name, their prayer request, and the prayer requests for those categories. Only active rhythms send emails.
         </p>
         <p className="text-xs text-stone-400">
-          Emails are delivered via a scheduled background job. A participant with no rhythm assigned will not receive reminders.
+          Emails are delivered via a scheduled background job. A rhythm with no linked categories sends nothing, and
+          deleting a rhythm or category removes its links.
         </p>
       </div>
 

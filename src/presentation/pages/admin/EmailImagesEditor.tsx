@@ -3,12 +3,20 @@ import { useContainer } from '../../context/AppContext'
 
 interface Props {
   wallId: string
+  /** Heading above the list, e.g. "Images at the bottom of the reminder". */
+  label: string
+  help: string
+  /** Alt text prefix for the thumbnails, e.g. "Reminder image". */
+  altPrefix: string
+  /** Newline-separated public image URLs, as stored in email_copy. */
   value: string
   onChange: (value: string) => void
   onBusy: (busy: boolean) => void
 }
 
-export function GuideImagesEditor({ wallId, value, onChange, onBusy }: Props) {
+const MAX_IMAGES = 10
+
+export function EmailImagesEditor({ wallId, label, help, altPrefix, value, onChange, onBusy }: Props) {
   const { uploadGuideImage } = useContainer()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -17,7 +25,7 @@ export function GuideImagesEditor({ wallId, value, onChange, onBusy }: Props) {
   async function upload(files: File[]) {
     setError('')
     if (!wallId) { setError('A wall ID is required.'); return }
-    if (images.length + files.length > 10) { setError('You can add up to 10 images per guide.'); return }
+    if (images.length + files.length > MAX_IMAGES) { setError(`You can add up to ${MAX_IMAGES} images.`); return }
     if (files.some(file => !['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(file.type) || file.size > 15 * 1024 * 1024)) {
       setError('Choose JPG, PNG, WebP or GIF images up to 15 MB each.')
       return
@@ -45,10 +53,10 @@ export function GuideImagesEditor({ wallId, value, onChange, onBusy }: Props) {
   }
 
   return <div className="space-y-3">
-    <p className="text-sm font-medium text-stone-700">Images at the bottom of the guide</p>
-    <p className="text-xs text-stone-500">Add up to 10 images. They appear below the closing text, above the email footer, in this order. Save your changes to include them in future guides. Images are publicly accessible.</p>
+    <p className="text-sm font-medium text-stone-700">{label}</p>
+    <p className="text-xs text-stone-500">{help}</p>
     {images.map((url, index) => <div key={`${url}-${index}`} className="border rounded p-3 space-y-2">
-      <img src={url} alt={`Prayer guide image ${index + 1}`} className="max-h-48 max-w-full mx-auto" />
+      <img src={url} alt={`${altPrefix} ${index + 1}`} className="max-h-48 max-w-full mx-auto" />
       <div className="flex gap-3 text-xs">
         <button type="button" disabled={busy || index === 0} onClick={() => move(index, -1)} className="disabled:opacity-40">Move up</button>
         <button type="button" disabled={busy || index === images.length - 1} onClick={() => move(index, 1)} className="disabled:opacity-40">Move down</button>
