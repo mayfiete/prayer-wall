@@ -69,6 +69,7 @@ export class StripeCheckoutGateway implements IPaymentGateway {
     const body = {
       giving_wall_id: input.givingWallId,
       amount_cents: input.amountCents,
+      frequency: input.frequency,
       monthly_consent: input.monthlyConsent,
       currency: input.currency,
       full_name: input.fullName,
@@ -79,6 +80,7 @@ export class StripeCheckoutGateway implements IPaymentGateway {
     console.info('[donation] create-donation-checkout →', {
       giving_wall_id: body.giving_wall_id,
       amount_cents: body.amount_cents,
+      frequency: body.frequency,
     })
 
     const { data, error } = await this.supabase.functions.invoke<CreateCheckoutResponse>(

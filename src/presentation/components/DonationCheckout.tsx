@@ -5,9 +5,15 @@ import { Button } from './ui/Button'
 import { useContainer } from '../context/AppContext'
 import { formatCurrency } from '../utils/formatCurrency'
 import type { Donation } from '../../domain/entities/Donation'
+import type { DonationFrequency } from '../../domain/gateways/IPaymentGateway'
 import { DomainError, PaymentDeclinedError } from '../../domain/errors/DomainError'
 
 const PRESET_AMOUNTS_CENTS = [2500, 5000, 10000, 25000, 50000]
+
+const FREQUENCY_OPTIONS: ReadonlyArray<{ value: DonationFrequency; id: string; label: string }> = [
+  { value: 'monthly', id: 'frequency-monthly', label: 'Monthly' },
+  { value: 'one_time', id: 'frequency-one-time', label: 'One-time' },
+]
 
 interface DonationCheckoutProps {
   givingWallId: string
@@ -40,6 +46,7 @@ export function DonationCheckout({
 
   const [amountCents, setAmountCents] = useState<number>(PRESET_AMOUNTS_CENTS[1])
   const [customAmount, setCustomAmount] = useState('')
+  const [frequency, setFrequency] = useState<DonationFrequency>('monthly')
   const [monthlyConsent, setMonthlyConsent] = useState(false)
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
@@ -52,6 +59,15 @@ export function DonationCheckout({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [completed, setCompleted] = useState<Donation | null>(null)
+
+  const monthly = frequency === 'monthly'
+  const perMonth = monthly ? '/month' : ''
+
+  // Consent covers one amount on one schedule, so changing either asks again.
+  const chooseFrequency = (value: DonationFrequency) => {
+    setMonthlyConsent(false)
+    setFrequency(value)
+  }
 
   const selectPreset = (cents: number) => {
     setMonthlyConsent(false)
@@ -79,7 +95,7 @@ export function DonationCheckout({
     setSubmitting(true)
 
     try {
-      const handoff = await startDonationCheckout.execute({ givingWallId, amountCents, firstName, lastName, monthlyConsent })
+      const handoff = await startDonationCheckout.execute({ givingWallId, amountCents, frequency, firstName, lastName, monthlyConsent })
 
       if (handoff.kind === 'redirect') {
         // Card details are entered on the processor's domain, never here.
@@ -120,7 +136,7 @@ export function DonationCheckout({
         </p>
         <p className="text-sm" style={{ color: 'color-mix(in srgb, var(--color-modal-text) 65%, transparent)' }}>
           {successBody ??
-            `Thank you for your monthly gift of ${formatCurrency(completed.amountCents, completed.currency)}. Look for “${completed.name}” on the wall.`}
+            `Thank you for your ${monthly ? 'monthly ' : ''}gift of ${formatCurrency(completed.amountCents, completed.currency)}. Look for “${completed.name}” on the wall.`}
         </p>
       </div>
     )
@@ -130,13 +146,51 @@ export function DonationCheckout({
 
   return (
     <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-5" noValidate>
+      <div
+        role="radiogroup"
+        aria-label="How often to give"
+        className="grid grid-cols-2 gap-1 rounded-lg border p-1"
+        style={{ borderColor: 'color-mix(in srgb, var(--color-modal-text) 25%, transparent)' }}
+        onKeyDown={(e) => {
+          if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return
+          e.preventDefault()
+          const next = monthly ? FREQUENCY_OPTIONS[1] : FREQUENCY_OPTIONS[0]
+          chooseFrequency(next.value)
+          document.getElementById(next.id)?.focus()
+        }}
+      >
+        {FREQUENCY_OPTIONS.map((option) => {
+          const checked = frequency === option.value
+          return (
+            <button
+              key={option.value}
+              id={option.id}
+              type="button"
+              role="radio"
+              aria-checked={checked}
+              tabIndex={checked ? 0 : -1}
+              onClick={() => chooseFrequency(option.value)}
+              disabled={submitting}
+              className="rounded-md px-3 py-2.5 text-base font-semibold transition-colors"
+              style={{
+                backgroundColor: checked ? 'var(--color-modal-accent)' : 'transparent',
+                color: checked ? 'var(--color-modal-bg)' : 'var(--color-modal-text)',
+              }}
+            >
+              {option.label}
+            </button>
+          )
+        })}
+      </div>
+
       <p className="text-base leading-relaxed" style={{ color: 'var(--color-modal-text)' }}>
-        Your gift supports Heritage Christian Academy every month. The amount you choose
-        will be charged automatically each month until canceled.
+        {monthly
+          ? 'Your gift supports Heritage Christian Academy every month. The amount you choose will be charged automatically each month until canceled.'
+          : 'Your gift supports Heritage Christian Academy. The amount you choose will be charged once.'}
       </p>
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium" style={{ color: 'color-mix(in srgb, var(--color-modal-text) 80%, transparent)' }}>
-          Choose your monthly gift
+          {monthly ? 'Choose your monthly gift' : 'Choose your gift'}
         </span>
         <div className="grid grid-cols-2 min-[400px]:grid-cols-3 gap-2">
           {PRESET_AMOUNTS_CENTS.map((cents) => {
@@ -154,7 +208,7 @@ export function DonationCheckout({
                 }}
                 aria-pressed={active}
               >
-                {formatCurrency(cents)}/month
+                {formatCurrency(cents)}{perMonth}
               </button>
             )
           })}
@@ -274,18 +328,20 @@ export function DonationCheckout({
         </>
       )}
 
-      <label htmlFor="monthly-consent" className="flex items-start gap-3 text-sm" style={{ color: 'var(--color-modal-text)' }}>
-        <input
-          id="monthly-consent"
-          type="checkbox"
-          checked={monthlyConsent}
-          onChange={(e) => setMonthlyConsent(e.target.checked)}
-          required
-          disabled={submitting}
-          className="mt-1 h-4 w-4 shrink-0"
-        />
-        <span>I agree to support Heritage Christian Academy with a monthly donation of {formatCurrency(amountCents)}, charged automatically each month until canceled.</span>
-      </label>
+      {monthly && (
+        <label htmlFor="monthly-consent" className="flex items-start gap-3 text-sm" style={{ color: 'var(--color-modal-text)' }}>
+          <input
+            id="monthly-consent"
+            type="checkbox"
+            checked={monthlyConsent}
+            onChange={(e) => setMonthlyConsent(e.target.checked)}
+            required
+            disabled={submitting}
+            className="mt-1 h-4 w-4 shrink-0"
+          />
+          <span>I agree to support Heritage Christian Academy with a monthly donation of {formatCurrency(amountCents)}, charged automatically each month until canceled.</span>
+        </label>
+      )}
 
       {error && (
         <p className="text-sm text-red-400 bg-red-900/20 border border-red-800 rounded-md px-3 py-2">
@@ -302,13 +358,13 @@ export function DonationCheckout({
         </a>.
       </p>
 
-      <Button type="submit" disabled={submitting || !monthlyConsent} size="lg" className="w-full mt-1">
+      <Button type="submit" disabled={submitting || (monthly && !monthlyConsent)} size="lg" className="w-full mt-1">
         {submitting
           ? 'Processing…'
           : (submitLabel ??
             (simulated
-              ? `Give ${formatCurrency(amountCents)}/month`
-              : `Continue to secure checkout · ${formatCurrency(amountCents)}/month`))}
+              ? `Give ${formatCurrency(amountCents)}${perMonth}`
+              : `Continue to secure checkout · ${formatCurrency(amountCents)}${perMonth}`))}
       </Button>
 
       <p className="flex items-center justify-center gap-1.5 text-xs text-center" style={{ color: mutedText }}>

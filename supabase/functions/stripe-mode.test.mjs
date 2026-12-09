@@ -166,6 +166,62 @@ test('checkout creates monthly subscriptions with consent recorded on Stripe', a
   assert.equal(calls.checkout.has('payment_intent_data[metadata][giving_wall_id]'), false)
 })
 
+test('checkout creates a single payment for a one-time gift without monthly consent', async () => {
+  const { handler, calls } = await loadHandler('create-donation-checkout', {
+    STRIPE_SECRET_KEY: 'sk_test_fixture', GIVING_WALL_ID: wallId, ORG_NAME: 'HCA',
+  }, false)
+  const response = await handler(new Request('http://localhost/checkout', {
+    method: 'POST', body: JSON.stringify({ amount_cents: 2500, frequency: 'one_time' }),
+  }))
+  assert.equal(response.status, 200)
+  assert.equal(calls.checkout.get('mode'), 'payment')
+  assert.equal(calls.checkout.get('submit_type'), 'donate')
+  assert.equal(calls.checkout.has('line_items[0][price_data][recurring][interval]'), false)
+  assert.equal(calls.checkout.get('line_items[0][price_data][product_data][name]'), 'Gift to HCA')
+  assert.equal(calls.checkout.get('line_items[0][price_data][unit_amount]'), '2500')
+  assert.equal(calls.checkout.get('metadata[frequency]'), 'one_time')
+  assert.equal(calls.checkout.get('metadata[giving_wall_id]'), wallId)
+  assert.equal(calls.checkout.get('payment_intent_data[metadata][giving_wall_id]'), wallId)
+  assert.equal(calls.checkout.has('metadata[monthly_consent]'), false)
+  assert.equal([...calls.checkout.keys()].some(k => k.startsWith('subscription_data')), false)
+})
+
+test('checkout treats an explicit monthly frequency like the legacy monthly request', async () => {
+  const { handler, calls } = await loadHandler('create-donation-checkout', {
+    STRIPE_SECRET_KEY: 'sk_test_fixture', GIVING_WALL_ID: wallId,
+  }, false)
+  const response = await handler(new Request('http://localhost/checkout', {
+    method: 'POST', body: JSON.stringify({ amount_cents: 100, frequency: 'monthly', monthly_consent: true }),
+  }))
+  assert.equal(response.status, 200)
+  assert.equal(calls.checkout.get('mode'), 'subscription')
+  assert.equal(calls.checkout.get('metadata[frequency]'), 'monthly')
+})
+
+for (const frequency of ['weekly', '', 1, null]) {
+  test(`checkout rejects unknown frequency ${JSON.stringify(frequency)}`, async () => {
+    const { handler, calls } = await loadHandler('create-donation-checkout', {
+      STRIPE_SECRET_KEY: 'sk_test_fixture', GIVING_WALL_ID: wallId,
+    }, false)
+    const response = await handler(new Request('http://localhost/checkout', {
+      method: 'POST', body: JSON.stringify({ amount_cents: 100, frequency, monthly_consent: true }),
+    }))
+    assert.equal(response.status, 400)
+    assert.equal(calls.stripe, 0)
+  })
+}
+
+test('paid one-time checkout creates one brick keyed by its payment intent', async () => {
+  const { handler, calls } = await loadHandler('giving-wall-webhook', webhookEnv)
+  const session = { mode: 'payment', payment_intent: 'pi_one_time', metadata: { giving_wall_id: wallId, frequency: 'one_time' } }
+  for (const id of ['evt_one_time', 'evt_one_time_duplicate']) {
+    assert.equal((await handler(await webhookRequest(false, false, true, session, { id }))).status, 200)
+  }
+  assert.equal(calls.rpc[0].p_processor_ref, 'pi_one_time')
+  assert.equal(calls.donations, 1)
+  assert.equal(calls.emails, 1)
+})
+
 for (const monthly_consent of [undefined, false, 'true']) {
   test(`checkout rejects missing or invalid monthly consent: ${monthly_consent}`, async () => {
     const { handler, calls } = await loadHandler('create-donation-checkout', {
