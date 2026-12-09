@@ -89,9 +89,15 @@ interface RhythmsAdminProps {
   onDone?: () => void
   wallId?: string
   orgId?: string
+  /**
+   * Whether this wall's rhythms reach people through category links (the
+   * prayer wall). The giving wall has no categories, so it turns this off and
+   * gets no category lookups, link status, or Categories-tab guidance.
+   */
+  linksToCategories?: boolean
 }
 
-export function RhythmsAdmin({ supabase, onDone, wallId: wallIdProp, orgId: orgIdProp }: RhythmsAdminProps) {
+export function RhythmsAdmin({ supabase, onDone, wallId: wallIdProp, orgId: orgIdProp, linksToCategories = true }: RhythmsAdminProps) {
   const WALL_ID = wallIdProp ?? DEFAULT_WALL_ID
   const ORG_ID  = orgIdProp  ?? DEFAULT_ORG_ID
   const [rhythms, setRhythms] = useState<RhythmRow[]>([])
@@ -119,7 +125,7 @@ export function RhythmsAdmin({ supabase, onDone, wallId: wallIdProp, orgId: orgI
     setRhythms(rows)
 
     const links = new Map<string, string[]>()
-    if (rows.length > 0) {
+    if (linksToCategories && rows.length > 0) {
       const { data: linkRows, error: linkErr } = await supabase
         .from('category_rhythms')
         .select('category_id, rhythm_id')
@@ -146,7 +152,7 @@ export function RhythmsAdmin({ supabase, onDone, wallId: wallIdProp, orgId: orgI
     }
     setLinkedCategories(links)
     setLoading(false)
-  }, [supabase, WALL_ID])
+  }, [supabase, WALL_ID, linksToCategories])
 
   useEffect(() => { void load() }, [load])
 
@@ -242,7 +248,9 @@ export function RhythmsAdmin({ supabase, onDone, wallId: wallIdProp, orgId: orgI
         <div>
           <h2 className="text-lg font-semibold text-[var(--color-heading)]">Prayer Rhythms</h2>
           <p className="text-xs text-stone-400 mt-0.5">
-            Define reusable reminder schedules, then link each one to categories on the Categories tab.
+            {linksToCategories
+              ? 'Define reusable reminder schedules, then link each one to categories on the Categories tab.'
+              : 'Define reusable reminder schedules.'}
           </p>
         </div>
         {!showForm && (
@@ -406,7 +414,7 @@ export function RhythmsAdmin({ supabase, onDone, wallId: wallIdProp, orgId: orgI
                 {r.end_date && (
                   <p className="text-xs text-stone-400 mt-0.5">Ends {new Date(r.end_date + 'T00:00:00').toLocaleDateString()}</p>
                 )}
-                {(linkedCategories.get(r.id)?.length ?? 0) > 0 ? (
+                {!linksToCategories ? null : (linkedCategories.get(r.id)?.length ?? 0) > 0 ? (
                   <p className="text-xs text-stone-500 mt-1">
                     Sends to: {linkedCategories.get(r.id)!.join(', ')}
                   </p>
@@ -432,8 +440,8 @@ export function RhythmsAdmin({ supabase, onDone, wallId: wallIdProp, orgId: orgI
         </div>
       )}
 
-      {/* How it works */}
-      <div className="text-sm text-stone-500 border-t border-stone-200 pt-5 space-y-2">
+      {/* How it works (prayer wall: rhythms reach people through categories) */}
+      {linksToCategories && <div className="text-sm text-stone-500 border-t border-stone-200 pt-5 space-y-2">
         <p className="font-semibold text-stone-600">How it works</p>
         <p>
           Each rhythm is a named schedule — like <em>"Weekly Sunday at 9 AM"</em> or <em>"Daily at 7 AM"</em>.
@@ -447,7 +455,7 @@ export function RhythmsAdmin({ supabase, onDone, wallId: wallIdProp, orgId: orgI
           Emails are delivered via a scheduled background job. A rhythm with no linked categories sends nothing, and
           deleting a rhythm or category removes its links.
         </p>
-      </div>
+      </div>}
 
       <div className="border-t border-stone-200 pt-6 flex justify-end">
         <button

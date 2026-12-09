@@ -57,7 +57,10 @@ export function EmailCopyAdmin({ supabase, wallId, scope, onDone }: EmailCopyAdm
   const [savedDraft, setSavedDraft] = useState<Draft>(defaults)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [uploadingImages, setUploadingImages] = useState(false)
+  // Image fields with an upload in progress. Tracked per field so one editor
+  // finishing cannot re-enable Save/Reset while another is still uploading.
+  const [uploadingFields, setUploadingFields] = useState<ReadonlySet<string>>(new Set())
+  const uploadingImages = uploadingFields.size > 0
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
 
@@ -194,7 +197,12 @@ export function EmailCopyAdmin({ supabase, wallId, scope, onDone }: EmailCopyAdm
                 altPrefix={IMAGE_FIELDS[field.key].altPrefix}
                 value={draft[field.key] ?? ''}
                 onChange={value => update(field.key, value)}
-                onBusy={setUploadingImages}
+                onBusy={busy => setUploadingFields(prev => {
+                  const next = new Set(prev)
+                  if (busy) next.add(field.key)
+                  else next.delete(field.key)
+                  return next
+                })}
               /> :
               <CopyRow
                 key={field.key}
