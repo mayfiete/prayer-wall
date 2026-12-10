@@ -1,6 +1,10 @@
+import type { DonationFrequency } from '../../domain/gateways/IPaymentGateway'
+
 export interface StartDonationCheckoutDto {
   givingWallId: string
   amountCents: number
+  frequency: DonationFrequency
+  /** Required only when frequency is monthly */
   monthlyConsent: boolean
   currency?: string
   /** Required — the brick has to carry a name */

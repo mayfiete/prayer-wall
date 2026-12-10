@@ -1,9 +1,14 @@
 import type { Donation } from '../entities/Donation'
 
+/** How often a gift is charged. Monthly is the default the giving wall leads with. */
+export type DonationFrequency = 'one_time' | 'monthly'
+
 export interface StartCheckoutInput {
   givingWallId: string
   /** Amount in smallest currency unit (cents for USD) */
   amountCents: number
+  frequency: DonationFrequency
+  /** Always true for monthly gifts; false for one-time gifts, which need no recurring consent */
   monthlyConsent: boolean
   currency: string
   /** Public name for the brick, composed from the donor's first and last name */

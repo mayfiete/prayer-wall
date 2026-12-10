@@ -28,7 +28,10 @@ export class StartDonationCheckout {
       )
     }
 
-    if (dto.monthlyConsent !== true) {
+    if (dto.frequency !== 'monthly' && dto.frequency !== 'one_time') {
+      throw new ValidationError('Choose a one-time or monthly gift')
+    }
+    if (dto.frequency === 'monthly' && dto.monthlyConsent !== true) {
       throw new ValidationError('Please agree to the monthly donation before continuing')
     }
 
@@ -45,7 +48,8 @@ export class StartDonationCheckout {
     return this.paymentGateway.startCheckout({
       givingWallId: dto.givingWallId,
       amountCents: dto.amountCents,
-      monthlyConsent: dto.monthlyConsent,
+      frequency: dto.frequency,
+      monthlyConsent: dto.frequency === 'monthly' && dto.monthlyConsent,
       currency: dto.currency ?? 'usd',
       fullName,
     })

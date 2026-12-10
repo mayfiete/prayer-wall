@@ -26,6 +26,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 interface CheckoutRequestBody {
   giving_wall_id?: unknown;
   amount_cents?: unknown;
+  /** "one_time" or "monthly"; omitted by older clients, which only offered monthly. */
+  frequency?: unknown;
   monthly_consent?: unknown;
   currency?: unknown;
   is_anonymous?: unknown;
@@ -96,7 +98,13 @@ Deno.serve(async (req: Request) => {
     return json({ error: "Payments are not configured yet" }, 500);
   }
 
-  if (body.monthly_consent !== true) {
+  const frequency = body.frequency === undefined ? "monthly" : body.frequency;
+  if (frequency !== "monthly" && frequency !== "one_time") {
+    return json({ error: "frequency must be one_time or monthly" }, 400);
+  }
+  const monthly = frequency === "monthly";
+
+  if (monthly && body.monthly_consent !== true) {
     return json({ error: "Please agree to the monthly donation before continuing" }, 400);
   }
 
@@ -122,24 +130,32 @@ Deno.serve(async (req: Request) => {
 
   // Stripe's API is form-encoded, so nested params use bracket notation.
   const params = new URLSearchParams({
-    "mode": "subscription",
+    "mode": monthly ? "subscription" : "payment",
     "billing_address_collection": "required",
     "success_url": successUrl,
     "cancel_url": cancelUrl,
     "line_items[0][quantity]": "1",
     "line_items[0][price_data][currency]": currency,
     "line_items[0][price_data][unit_amount]": String(amountCents),
-    "line_items[0][price_data][recurring][interval]": "month",
-    "line_items[0][price_data][product_data][name]": `Monthly gift to ${orgName}`,
+    "line_items[0][price_data][product_data][name]": monthly ? `Monthly gift to ${orgName}` : `Gift to ${orgName}`,
     "line_items[0][price_data][product_data][description]": "Your name is added to the giving wall",
     "metadata[giving_wall_id]": givingWallId,
     "metadata[is_anonymous]": String(isAnonymous),
-    "metadata[monthly_consent]": "true",
-    "metadata[monthly_consent_at]": new Date().toISOString(),
-    "metadata[monthly_amount_cents]": String(amountCents),
-    "subscription_data[metadata][giving_wall_id]": givingWallId,
-    "subscription_data[metadata][monthly_consent]": "true",
+    "metadata[frequency]": frequency,
   });
+
+  if (monthly) {
+    params.set("line_items[0][price_data][recurring][interval]", "month");
+    params.set("metadata[monthly_consent]", "true");
+    params.set("metadata[monthly_consent_at]", new Date().toISOString());
+    params.set("metadata[monthly_amount_cents]", String(amountCents));
+    params.set("subscription_data[metadata][giving_wall_id]", givingWallId);
+    params.set("subscription_data[metadata][monthly_consent]", "true");
+  } else {
+    // submit_type is only allowed in payment mode; it labels Stripe's button "Donate".
+    params.set("submit_type", "donate");
+    params.set("payment_intent_data[metadata][giving_wall_id]", givingWallId);
+  }
 
   if (fullName) params.set("metadata[full_name]", fullName);
 
@@ -170,7 +186,7 @@ Deno.serve(async (req: Request) => {
   }
 
   console.log(
-    `create-donation-checkout: session=${session.id} amount=${amountCents}${currency} anonymous=${isAnonymous}`,
+    `create-donation-checkout: session=${session.id} amount=${amountCents}${currency} frequency=${frequency} anonymous=${isAnonymous}`,
   );
 
   return json({ url: session.url, session_id: session.id }, 200);
