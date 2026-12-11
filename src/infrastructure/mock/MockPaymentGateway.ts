@@ -1,4 +1,5 @@
 import type {
+  DonationFrequency,
   ISimulatedPaymentGateway,
   StartCheckoutInput,
   CheckoutHandoff,
@@ -48,6 +49,7 @@ interface PendingSession {
   amountCents: number
   currency: string
   fullName: string
+  frequency: DonationFrequency
 }
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -74,6 +76,7 @@ export class MockPaymentGateway implements ISimulatedPaymentGateway {
       amountCents: input.amountCents,
       currency: input.currency,
       fullName: input.fullName,
+      frequency: input.frequency,
     })
     return { kind: 'simulated', sessionId }
   }
@@ -109,6 +112,22 @@ export class MockPaymentGateway implements ISimulatedPaymentGateway {
     // Production parity: the webhook — not the browser — decides the brick label,
     // preferring the name captured before checkout over the billing name.
     const brickName = session.fullName || input.wallName || input.name
+
+    // Production parity: the webhook places no brick for a one-time gift, so
+    // nothing is saved or broadcast — the result only feeds the thank-you screen.
+    if (session.frequency === 'one_time') {
+      this.sessions.delete(input.sessionId)
+      return {
+        id: randomRef('one_time_mock'),
+        givingWallId: session.givingWallId,
+        name: brickName,
+        donatedAt: new Date(),
+        amountCents: session.amountCents,
+        currency: session.currency,
+        processorRef: randomRef('pi_test_mock'),
+        emailOptOut: false,
+      }
+    }
 
     const donation = await this.givingWallRepo.create({
       givingWallId: session.givingWallId,
