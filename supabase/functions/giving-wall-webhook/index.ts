@@ -249,7 +249,10 @@ Deno.serve(async (req: Request) => {
 
   if (isOneTimeGift(session)) {
     // Stripe keeps the payment record and receipt; nothing is stored or shown here.
-    await markAudit("skipped", { error_message: "one_time gift: not shown on the wall" });
+    if (!await markAudit("skipped", { error_message: "one_time gift: not shown on the wall" })) {
+      // Otherwise the event stays "pending" forever, because Stripe won't retry a 200.
+      return json({ error: "Audit update failed" }, 500);
+    }
     return json({ received: true, skipped: "one_time_gift" }, 200);
   }
 

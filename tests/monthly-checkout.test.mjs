@@ -128,6 +128,7 @@ test('a one-time gift needs no monthly consent and is sent as one_time', async (
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(app.body.frequency, 'one_time')
   assert.equal(app.body.monthly_consent, false)
+  assert.equal(new URL(app.body.success_url).searchParams.get('gift'), 'one_time')
   assert.equal(app.body.amount_cents, 10000)
   assert.equal(app.redirect, 'https://checkout.stripe.com/fixture')
 })
@@ -142,6 +143,7 @@ test('a monthly gift is sent as monthly', async () => {
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(app.body.frequency, 'monthly')
   assert.equal(app.body.monthly_consent, true)
+  assert.equal(new URL(app.body.success_url).searchParams.has('gift'), false)
 })
 
 test('switching back to Monthly asks for consent again', () => {
@@ -188,4 +190,14 @@ test('one-time wording says the gift is charged once and is not shown on the wal
   frequencyOption(tree, 'frequency-one-time').props.onClick()
   tree = app.render()
   assert.match(text(tree), /Thank you for considering a one-time financial gift to HCA! We are grateful for your support\. The amount you choose will be charged only once\. Please note that only recurring monthly gifts are recognized with a brick on the Giving Wall\./)
+})
+
+test('reselecting the current frequency keeps the chosen preset', () => {
+  const app = checkoutHarness()
+  let tree = app.render()
+  nodes(tree).find(n => n.type === 'button' && n.key === 25000).props.onClick()
+  tree = app.render()
+  frequencyOption(tree, 'frequency-monthly').props.onClick()
+  tree = app.render()
+  assert.deepEqual(highlightedPreset(tree).map(n => n.key), [25000])
 })

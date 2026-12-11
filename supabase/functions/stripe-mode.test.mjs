@@ -39,6 +39,7 @@ async function loadHandler(name, env, sessionMode, options = {}) {
             return { error: null, select: () => ({ single: async () => ({ data: { id: 'donation_fixture' }, error: null }) }) }
           },
           update: (row) => ({ eq: async (_column, id) => {
+            if (options.failAuditUpdate && table === 'webhook_events') return { error: { message: 'Transient audit failure' } }
             if (table === 'webhook_events') Object.assign(audits.get(id), row)
             return { error: null }
           } }),
@@ -186,6 +187,30 @@ test('checkout creates a single payment for a one-time gift without monthly cons
   assert.equal([...calls.checkout.keys()].some(k => k.startsWith('subscription_data')), false)
 })
 
+test('one-time checkout promises no brick and marks the return URL as a one-time gift', async () => {
+  const { handler, calls } = await loadHandler('create-donation-checkout', {
+    STRIPE_SECRET_KEY: 'sk_test_fixture', GIVING_WALL_ID: wallId, APP_URL: 'https://app.example',
+  }, false)
+  for (const success_url of [undefined, 'https://app.example/giving?checkout=success']) {
+    await handler(new Request('http://localhost/checkout', {
+      method: 'POST', body: JSON.stringify({ amount_cents: 2500, frequency: 'one_time', success_url }),
+    }))
+    const url = new URL(calls.checkout.get('success_url'))
+    assert.equal(url.searchParams.get('checkout'), 'success')
+    assert.equal(url.searchParams.get('gift'), 'one_time')
+    assert.doesNotMatch(calls.checkout.get('line_items[0][price_data][product_data][description]'), /name is added/)
+  }
+})
+
+test('monthly checkout keeps the giving-wall description and a plain return URL', async () => {
+  const { handler, calls } = await loadHandler('create-donation-checkout', {
+    STRIPE_SECRET_KEY: 'sk_test_fixture', GIVING_WALL_ID: wallId, APP_URL: 'https://app.example',
+  }, false)
+  await handler(checkoutRequest())
+  assert.equal(new URL(calls.checkout.get('success_url')).searchParams.has('gift'), false)
+  assert.equal(calls.checkout.get('line_items[0][price_data][product_data][description]'), 'Your name is added to the giving wall')
+})
+
 test('checkout treats an explicit monthly frequency like the legacy monthly request', async () => {
   const { handler, calls } = await loadHandler('create-donation-checkout', {
     STRIPE_SECRET_KEY: 'sk_test_fixture', GIVING_WALL_ID: wallId,
@@ -230,6 +255,14 @@ for (const session of [
     assert.equal(calls.emails, 0)
   })
 }
+
+test('a one-time skip whose audit update fails returns 500 so Stripe retries', async () => {
+  const { handler, calls } = await loadHandler('giving-wall-webhook', webhookEnv, undefined, { failAuditUpdate: true })
+  const session = { mode: 'payment', payment_intent: 'pi_one_time', metadata: { giving_wall_id: wallId, frequency: 'one_time' } }
+  const response = await handler(await webhookRequest(false, false, true, session, { id: 'evt_one_time_audit' }))
+  assert.equal(response.status, 500)
+  assert.equal(calls.donations, 0)
+})
 
 for (const monthly_consent of [undefined, false, 'true']) {
   test(`checkout rejects missing or invalid monthly consent: ${monthly_consent}`, async () => {

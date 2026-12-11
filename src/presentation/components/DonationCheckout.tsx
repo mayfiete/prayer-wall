@@ -72,6 +72,7 @@ export function DonationCheckout({
   // Consent covers one amount on one schedule, so changing either asks again.
   // A typed amount is kept; otherwise the new frequency's default is highlighted.
   const chooseFrequency = (value: DonationFrequency) => {
+    if (value === frequency) return
     setMonthlyConsent(false)
     setFrequency(value)
     if (!customAmount) setAmountCents(DEFAULT_AMOUNT_CENTS[value])
