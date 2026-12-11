@@ -61,7 +61,7 @@ async function loadHandler(name, env, sessionMode, options = {}) {
       return db
     },
   })
-  return { handler, calls }
+  return { handler, calls, audits }
 }
 
 function checkoutRequest() {
@@ -211,16 +211,25 @@ for (const frequency of ['weekly', '', 1, null]) {
   })
 }
 
-test('paid one-time checkout creates one brick keyed by its payment intent', async () => {
-  const { handler, calls } = await loadHandler('giving-wall-webhook', webhookEnv)
-  const session = { mode: 'payment', payment_intent: 'pi_one_time', metadata: { giving_wall_id: wallId, frequency: 'one_time' } }
-  for (const id of ['evt_one_time', 'evt_one_time_duplicate']) {
-    assert.equal((await handler(await webhookRequest(false, false, true, session, { id }))).status, 200)
-  }
-  assert.equal(calls.rpc[0].p_processor_ref, 'pi_one_time')
-  assert.equal(calls.donations, 1)
-  assert.equal(calls.emails, 1)
-})
+for (const session of [
+  { mode: 'payment', payment_intent: 'pi_one_time', metadata: { giving_wall_id: wallId, frequency: 'one_time' } },
+  { mode: 'payment', payment_intent: 'pi_one_time', metadata: { giving_wall_id: wallId } },
+  { payment_intent: 'pi_one_time', metadata: { giving_wall_id: wallId, frequency: 'one_time' } },
+]) {
+  test(`paid one-time checkout is audited but never placed on the wall: ${JSON.stringify(session)}`, async () => {
+    const { handler, calls, audits } = await loadHandler('giving-wall-webhook', webhookEnv)
+    for (const id of ['evt_one_time', 'evt_one_time_duplicate']) {
+      const response = await handler(await webhookRequest(false, false, true, session, { id }))
+      assert.equal(response.status, 200)
+      assert.equal((await response.json()).skipped, 'one_time_gift')
+      assert.equal(audits.get(id).status, 'skipped')
+    }
+    assert.equal(calls.rpc.length, 0)
+    assert.equal(calls.donations, 0)
+    assert.equal(calls.commitments, 0)
+    assert.equal(calls.emails, 0)
+  })
+}
 
 for (const monthly_consent of [undefined, false, 'true']) {
   test(`checkout rejects missing or invalid monthly consent: ${monthly_consent}`, async () => {

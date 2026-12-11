@@ -10,6 +10,12 @@ import { DomainError, PaymentDeclinedError } from '../../domain/errors/DomainErr
 
 const PRESET_AMOUNTS_CENTS = [2500, 5000, 10000, 25000, 50000]
 
+/** The preset highlighted when each frequency is chosen. */
+const DEFAULT_AMOUNT_CENTS: Record<DonationFrequency, number> = {
+  monthly: 5000,
+  one_time: 10000,
+}
+
 const FREQUENCY_OPTIONS: ReadonlyArray<{ value: DonationFrequency; id: string; label: string }> = [
   { value: 'monthly', id: 'frequency-monthly', label: 'Monthly' },
   { value: 'one_time', id: 'frequency-one-time', label: 'One-time' },
@@ -44,7 +50,7 @@ export function DonationCheckout({
   // so we collect the fields Stripe's hosted page would normally collect.
   const simulated = confirmSimulatedDonation !== null
 
-  const [amountCents, setAmountCents] = useState<number>(PRESET_AMOUNTS_CENTS[1])
+  const [amountCents, setAmountCents] = useState<number>(DEFAULT_AMOUNT_CENTS.monthly)
   const [customAmount, setCustomAmount] = useState('')
   const [frequency, setFrequency] = useState<DonationFrequency>('monthly')
   const [monthlyConsent, setMonthlyConsent] = useState(false)
@@ -64,9 +70,11 @@ export function DonationCheckout({
   const perMonth = monthly ? '/month' : ''
 
   // Consent covers one amount on one schedule, so changing either asks again.
+  // A typed amount is kept; otherwise the new frequency's default is highlighted.
   const chooseFrequency = (value: DonationFrequency) => {
     setMonthlyConsent(false)
     setFrequency(value)
+    if (!customAmount) setAmountCents(DEFAULT_AMOUNT_CENTS[value])
   }
 
   const selectPreset = (cents: number) => {
@@ -132,11 +140,13 @@ export function DonationCheckout({
       <div className="flex flex-col items-center gap-3 py-4 text-center animate-fade-in">
         <CheckCircle2 className="text-amber-500" size={48} />
         <p className="text-lg font-semibold font-serif" style={{ color: 'var(--color-modal-text)' }}>
-          {successHeading ?? 'Your brick has been placed!'}
+          {successHeading ?? (monthly ? 'Your brick has been placed!' : 'Thank you for your gift!')}
         </p>
         <p className="text-sm" style={{ color: 'color-mix(in srgb, var(--color-modal-text) 65%, transparent)' }}>
           {successBody ??
-            `Thank you for your ${monthly ? 'monthly ' : ''}gift of ${formatCurrency(completed.amountCents, completed.currency)}. Look for “${completed.name}” on the wall.`}
+            (monthly
+              ? `Thank you for your monthly gift of ${formatCurrency(completed.amountCents, completed.currency)}. Look for “${completed.name}” on the wall.`
+              : `Thank you for your one-time gift of ${formatCurrency(completed.amountCents, completed.currency)}. We are grateful for your support.`)}
         </p>
       </div>
     )
@@ -186,7 +196,7 @@ export function DonationCheckout({
       <p className="text-base leading-relaxed" style={{ color: 'var(--color-modal-text)' }}>
         {monthly
           ? 'Your gift supports Heritage Christian Academy every month. The amount you choose will be charged automatically each month until canceled.'
-          : 'Your gift supports Heritage Christian Academy. The amount you choose will be charged once.'}
+          : 'Thank you for considering a one-time financial gift to HCA! We are grateful for your support. The amount you choose will be charged only once. Please note that only recurring monthly gifts are recognized with a brick on the Giving Wall.'}
       </p>
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium" style={{ color: 'color-mix(in srgb, var(--color-modal-text) 80%, transparent)' }}>

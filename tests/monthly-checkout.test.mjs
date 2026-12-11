@@ -13,7 +13,7 @@ function checkoutHarness() {
   let body
   let redirect
   const cache = new Map()
-  const jsx = (type, props) => ({ type, props })
+  const jsx = (type, props, key) => ({ type, props, key })
   function load(file) {
     if (cache.has(file)) return cache.get(file)
     const exports = {}
@@ -128,7 +128,7 @@ test('a one-time gift needs no monthly consent and is sent as one_time', async (
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(app.body.frequency, 'one_time')
   assert.equal(app.body.monthly_consent, false)
-  assert.equal(app.body.amount_cents, 5000)
+  assert.equal(app.body.amount_cents, 10000)
   assert.equal(app.redirect, 'https://checkout.stripe.com/fixture')
 })
 
@@ -155,4 +155,37 @@ test('switching back to Monthly asks for consent again', () => {
   tree = app.render()
   assert.equal(nodes(tree).find(n => n.props?.id === 'monthly-consent').props.checked, false)
   assert.equal(submitButton(tree).props.disabled, true)
+})
+
+const highlightedPreset = (tree) => nodes(tree).filter(n => n.type === 'button' && n.props['aria-pressed'] === true)
+
+test('one-time highlights $100 and monthly highlights $50', () => {
+  const app = checkoutHarness()
+  let tree = app.render()
+  assert.deepEqual(highlightedPreset(tree).map(n => n.key), [5000])
+  frequencyOption(tree, 'frequency-one-time').props.onClick()
+  tree = app.render()
+  assert.deepEqual(highlightedPreset(tree).map(n => n.key), [10000])
+  frequencyOption(tree, 'frequency-monthly').props.onClick()
+  tree = app.render()
+  assert.deepEqual(highlightedPreset(tree).map(n => n.key), [5000])
+})
+
+test('switching frequency keeps a custom amount', () => {
+  const app = checkoutHarness()
+  let tree = app.render()
+  nodes(tree).find(n => n.props?.id === 'custom-amount').props.onChange({ target: { value: '75' } })
+  tree = app.render()
+  frequencyOption(tree, 'frequency-one-time').props.onClick()
+  tree = app.render()
+  assert.equal(nodes(tree).find(n => n.props?.id === 'custom-amount').props.value, '75')
+  assert.deepEqual(highlightedPreset(tree), [])
+})
+
+test('one-time wording says the gift is charged once and is not shown on the wall', () => {
+  const app = checkoutHarness()
+  let tree = app.render()
+  frequencyOption(tree, 'frequency-one-time').props.onClick()
+  tree = app.render()
+  assert.match(text(tree), /Thank you for considering a one-time financial gift to HCA! We are grateful for your support\. The amount you choose will be charged only once\. Please note that only recurring monthly gifts are recognized with a brick on the Giving Wall\./)
 })
