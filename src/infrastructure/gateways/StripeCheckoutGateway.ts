@@ -73,7 +73,8 @@ export class StripeCheckoutGateway implements IPaymentGateway {
       monthly_consent: input.monthlyConsent,
       currency: input.currency,
       full_name: input.fullName,
-      success_url: `${returnOrigin}?checkout=success`,
+      // One-time gifts get no brick, so the return page thanks them differently.
+      success_url: `${returnOrigin}?checkout=success${input.frequency === 'one_time' ? '&gift=one_time' : ''}`,
       cancel_url: `${returnOrigin}?checkout=cancelled`,
     }
     // The donor's name is deliberately left out of the log line.

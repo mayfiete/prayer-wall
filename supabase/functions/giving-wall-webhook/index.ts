@@ -80,6 +80,7 @@ interface StripeCustomField {
 interface StripeCheckoutSession {
   id: string;
   livemode: boolean;
+  mode?: "payment" | "subscription" | "setup";
   payment_intent: string | null;
   payment_status: string;
   amount_total: number | null;
@@ -100,6 +101,15 @@ interface StripeEvent {
   type: string;
   livemode: boolean;
   data: { object: StripeCheckoutSession };
+}
+
+/**
+ * The wall shows ongoing support, so only monthly gifts earn a brick. A one-time
+ * gift is a Stripe "payment" session; the frequency metadata is checked too in
+ * case an event payload omits the mode.
+ */
+function isOneTimeGift(session: StripeCheckoutSession): boolean {
+  return session.mode === "payment" || session.metadata?.frequency === "one_time";
 }
 
 function json(body: unknown, status: number): Response {
@@ -235,6 +245,15 @@ Deno.serve(async (req: Request) => {
     typeof session.currency !== "string" || !/^[a-z]{3}$/.test(session.currency)) {
     await markAudit("failed", { error_message: "Invalid paid amount or currency" });
     return json({ error: "Malformed paid checkout" }, 400);
+  }
+
+  if (isOneTimeGift(session)) {
+    // Stripe keeps the payment record and receipt; nothing is stored or shown here.
+    if (!await markAudit("skipped", { error_message: "one_time gift: not shown on the wall" })) {
+      // Otherwise the event stays "pending" forever, because Stripe won't retry a 200.
+      return json({ error: "Audit update failed" }, 500);
+    }
+    return json({ received: true, skipped: "one_time_gift" }, 200);
   }
 
   const processorRef = session.payment_intent ?? session.id;

@@ -11,7 +11,7 @@ at the bottom of that file), `supabase/migrations/026_giving_wall_stripe.sql`
 
 ## Monthly donations
 
-New checkouts create monthly subscriptions and require explicit agreement to the selected monthly amount. See [the rollout notes](mobile-wall-monthly-donations-rollout.md) for coordinated deployment, verification, and renewal behavior. Earlier one-time gifts are not converted.
+New checkouts create monthly subscriptions and require explicit agreement to the selected monthly amount. See [the rollout notes](mobile-wall-monthly-donations-rollout.md) for coordinated deployment, verification, and renewal behavior. Earlier one-time gifts are not converted. Donors can also choose a one-time gift (Stripe `payment` mode); it is charged once and gets no brick, no donation row and no thank-you email — the webhook audits it as `skipped`.
 
 ## How the flow works
 

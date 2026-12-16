@@ -125,7 +125,11 @@ Deno.serve(async (req: Request) => {
     return json({ error: "Full Name must be 100 characters or fewer" }, 400);
   }
 
-  const successUrl = safeReturnUrl(body.success_url, appUrl, "/giving?checkout=success");
+  // The return page must not promise a brick to a one-time donor, so mark the
+  // URL here as well as in the browser (older cached frontends omit it).
+  const successUrlObject = new URL(safeReturnUrl(body.success_url, appUrl, "/giving?checkout=success"));
+  if (!monthly) successUrlObject.searchParams.set("gift", "one_time");
+  const successUrl = successUrlObject.toString();
   const cancelUrl = safeReturnUrl(body.cancel_url, appUrl, "/giving?checkout=cancelled");
 
   // Stripe's API is form-encoded, so nested params use bracket notation.
@@ -138,7 +142,9 @@ Deno.serve(async (req: Request) => {
     "line_items[0][price_data][currency]": currency,
     "line_items[0][price_data][unit_amount]": String(amountCents),
     "line_items[0][price_data][product_data][name]": monthly ? `Monthly gift to ${orgName}` : `Gift to ${orgName}`,
-    "line_items[0][price_data][product_data][description]": "Your name is added to the giving wall",
+    "line_items[0][price_data][product_data][description]": monthly
+      ? "Your name is added to the giving wall"
+      : "Charged once. Only recurring monthly gifts are recognized with a brick on the Giving Wall.",
     "metadata[giving_wall_id]": givingWallId,
     "metadata[is_anonymous]": String(isAnonymous),
     "metadata[frequency]": frequency,

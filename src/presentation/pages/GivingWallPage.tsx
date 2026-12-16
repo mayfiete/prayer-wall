@@ -21,6 +21,8 @@ export function GivingWallPage() {
   // Set by the Stripe Checkout success_url / cancel_url. The brick itself
   // arrives via realtime once the webhook records the donation.
   const checkoutResult = searchParams.get('checkout')
+  // One-time gifts are thanked but never placed on the wall.
+  const oneTimeGift = searchParams.get('gift') === 'one_time'
 
   const wallTitle     = useThemeText('wall_title',           'Giving Wall')
   const bannerHeading = useThemeText('text_banner_heading',  'Place your brick on the wall')
@@ -42,7 +44,9 @@ export function GivingWallPage() {
 
       {checkoutResult === 'success' && (
         <p className="px-6 py-2.5 text-sm font-medium text-center bg-emerald-50 border-b border-emerald-200 text-emerald-900">
-          Your brick will appear on the wall as soon as payment is confirmed
+          {oneTimeGift
+            ? 'Thank you for your one-time gift to HCA! We are grateful for your support.'
+            : 'Your brick will appear on the wall as soon as payment is confirmed'}
         </p>
       )}
       {checkoutResult === 'cancelled' && (
